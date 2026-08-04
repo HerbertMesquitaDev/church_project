@@ -180,7 +180,17 @@ class Offering(models.Model):
     ]
     profile = models.ForeignKey(
         'members.MemberProfile', on_delete=models.CASCADE,
-        related_name='offerings', verbose_name="Membro"
+        related_name='offerings', verbose_name="Membro",
+        null=True, blank=True
+    )
+    donor_name = models.CharField(
+        "Nome do Dizimista", max_length=150, blank=True,
+        help_text="Usado quando o dizimista não tem cadastro de membro"
+    )
+    igreja = models.ForeignKey(
+        'tenants.Igreja', on_delete=models.CASCADE,
+        verbose_name="Igreja", null=True, blank=True,
+        related_name='offerings'
     )
     type = models.CharField("Tipo", max_length=20, choices=TYPE_CHOICES, default='tithe')
     amount = models.DecimalField("Valor (R$)", max_digits=10, decimal_places=2)
@@ -193,8 +203,60 @@ class Offering(models.Model):
         verbose_name_plural = "Contribuições"
         ordering = ['-date', '-created_at']
 
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        if not self.profile_id and not self.donor_name.strip():
+            raise ValidationError('Selecione um membro ou informe o nome do dizimista.')
+
+    @property
+    def display_name(self):
+        return self.profile.full_name if self.profile_id else (self.donor_name or "—")
+
     def __str__(self):
-        return f"{self.profile.full_name} — R$ {self.amount} ({self.get_type_display()}) {self.date}"
+        return f"{self.display_name} — R$ {self.amount} ({self.get_type_display()}) {self.date}"
+
+
+class OfferingPeriodClosure(models.Model):
+    PERIOD_CHOICES = [
+        ('day',      'Diário'),
+        ('week',     'Semanal'),
+        ('biweekly', 'Quinzenal'),
+        ('month',    'Mensal'),
+        ('quarter',  'Trimestral'),
+        ('year',     'Anual'),
+    ]
+    igreja = models.ForeignKey(
+        'tenants.Igreja', on_delete=models.CASCADE,
+        related_name='offering_closures', verbose_name="Igreja"
+    )
+    period_type = models.CharField("Período", max_length=20, choices=PERIOD_CHOICES)
+    start_date = models.DateField("Início")
+    end_date = models.DateField("Fim")
+    total = models.DecimalField("Total (R$)", max_digits=12, decimal_places=2, default=0)
+    closed_by = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='+', verbose_name="Fechado por"
+    )
+    closed_at = models.DateTimeField("Fechado em", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Fechamento de Período"
+        verbose_name_plural = "Fechamentos de Período"
+        ordering = ['-end_date']
+        constraints = [
+            models.UniqueConstraint(fields=['igreja', 'start_date', 'end_date'], name='unique_offering_closure_range')
+        ]
+
+    def __str__(self):
+        return f"{self.get_period_type_display()} {self.start_date:%d/%m/%Y}–{self.end_date:%d/%m/%Y}"
+
+    @classmethod
+    def is_date_closed(cls, igreja, ref_date):
+        return cls.objects.filter(igreja=igreja, start_date__lte=ref_date, end_date__gte=ref_date).exists()
+
+    @classmethod
+    def closure_for_range(cls, igreja, start_date, end_date):
+        return cls.objects.filter(igreja=igreja, start_date=start_date, end_date=end_date).select_related('closed_by').first()
 
 
 class Visitor(models.Model):

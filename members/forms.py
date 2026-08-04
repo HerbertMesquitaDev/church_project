@@ -242,7 +242,7 @@ class PrayerRequestForm(forms.ModelForm):
 
 
 # ── Offering form ─────────────────────────────────────────
-from core.models import Offering
+from core.models import Offering, OfferingPeriodClosure
 
 class OfferingForm(forms.ModelForm):
     class Meta:
@@ -260,6 +260,56 @@ class OfferingForm(forms.ModelForm):
             'date':   'Data',
             'notes':  'Observações',
         }
+
+    def __init__(self, *args, igreja=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.igreja = igreja
+
+    def clean_date(self):
+        date = self.cleaned_data['date']
+        if OfferingPeriodClosure.is_date_closed(self.igreja, date):
+            raise forms.ValidationError('Este período já foi fechado e não aceita novos lançamentos.')
+        return date
+
+
+class AdminOfferingForm(forms.ModelForm):
+    class Meta:
+        model  = Offering
+        fields = ('profile', 'donor_name', 'type', 'amount', 'date', 'notes')
+        widgets = {
+            'profile':    forms.Select(attrs={'class': 'form-input'}),
+            'donor_name': forms.TextInput(attrs={'class': 'form-input', 'placeholder': 'Nome de quem não é membro cadastrado'}),
+            'type':       forms.Select(attrs={'class': 'form-input'}),
+            'amount':     forms.NumberInput(attrs={'class': 'form-input', 'placeholder': '0,00', 'step': '0.01', 'min': '0'}),
+            'date':       forms.DateInput(attrs={'class': 'form-input', 'type': 'date'}),
+            'notes':      forms.Textarea(attrs={'class': 'form-input', 'rows': 2, 'placeholder': 'Observações opcionais...'}),
+        }
+        labels = {
+            'profile':    'Membro Cadastrado',
+            'donor_name': 'Nome do Dizimista (avulso)',
+            'type':       'Tipo de Contribuição',
+            'amount':     'Valor (R$)',
+            'date':       'Data',
+            'notes':      'Observações',
+        }
+
+    def __init__(self, *args, igreja=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.igreja = igreja
+        self.fields['profile'].required = False
+        self.fields['profile'].empty_label = '— Avulso / sem cadastro —'
+        self.fields['profile'].queryset = MemberProfile.objects.filter(
+            igreja=igreja
+        ).select_related('user').order_by('user__first_name', 'user__last_name')
+        self.fields['donor_name'].required = False
+
+    def clean(self):
+        cleaned = super().clean()
+        if not cleaned.get('profile') and not (cleaned.get('donor_name') or '').strip():
+            raise forms.ValidationError('Selecione um membro ou informe o nome do dizimista.')
+        if cleaned.get('date') and OfferingPeriodClosure.is_date_closed(self.igreja, cleaned['date']):
+            raise forms.ValidationError('Este período já foi fechado e não aceita novos lançamentos.')
+        return cleaned
 
 
 # ── MediaItem form (staff) ────────────────────────────────

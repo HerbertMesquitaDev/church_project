@@ -41,8 +41,10 @@ urlpatterns = [
     path('testemunhos/<int:pk>/rejeitar/',  views.testimony_reject,  name='testimony_reject'),
 
     # offerings
-    path('dizimos/',         views.offering_list,   name='offering_list'),
-    path('dizimos-gestao/',  views.offering_manage, name='offering_manage'),
+    path('dizimos/',                          views.offering_list,         name='offering_list'),
+    path('dizimos-gestao/',                   views.offering_manage,       name='offering_manage'),
+    path('dizimos-gestao/relatorio/',         views.offering_report,       name='offering_report'),
+    path('dizimos-gestao/relatorio/fechar/',  views.offering_close_period, name='offering_close_period'),
 
     path('notificacoes/', views.notification_prefs, name='notification_prefs'),
 

@@ -50,6 +50,14 @@
             <p>Registre seu dízimo ou oferta para acompanhar seu histórico.</p>
         </div>
     </div>
+
+    {% if form.non_field_errors %}
+    <div class="alert alert-error" style="margin-bottom:1rem;display:flex;align-items:flex-start;gap:.75rem">
+        <i class="fa fa-exclamation-triangle" style="margin-top:.2rem;flex-shrink:0;font-size:1.1rem"></i>
+        <div>{% for error in form.non_field_errors %}<p style="margin:0">{{ error }}</p>{% endfor %}</div>
+    </div>
+    {% endif %}
+
     <form method="post" class="members-form">
         {% csrf_token %}
         <div class="form-grid">

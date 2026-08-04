@@ -247,9 +247,11 @@
             <a href="{% url 'members_manage' %}" class="sidebar-link {% if 'members_manage' in request.resolver_match.url_name %}active{% endif %}">
                 <i class="fa fa-users"></i> Membros
             </a>
-            <a href="{% url 'offering_manage' %}" class="sidebar-link {% if 'offering_manage' in request.resolver_match.url_name %}active{% endif %}">
+            {% if request.user.is_superuser %}
+            <a href="{% url 'offering_manage' %}" class="sidebar-link {% if 'offering' in request.resolver_match.url_name %}active{% endif %}">
                 <i class="fa fa-chart-line"></i> Contribuições
             </a>
+            {% endif %}
             <a href="{% url 'visitor_manage' %}" class="sidebar-link {% if 'visitor' in request.resolver_match.url_name %}active{% endif %}">
                 <i class="fa fa-door-open"></i> Visitantes
                 {% if pending_visitor_count %}<span class="sidebar-badge">{{ pending_visitor_count }}</span>{% endif %}

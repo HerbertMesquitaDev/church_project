@@ -479,10 +479,12 @@
                 <div><span class="crud-item-title">Pedidos de Oração</span><span class="crud-item-sub">Acompanhar e responder</span></div>
                 {% if pending_prayers %}<span class="crud-badge crud-badge-alert">{{ pending_prayers }}</span>{% endif %}
             </a>
+            {% if request.user.is_superuser %}
             <a href="{% url 'offering_manage' %}" class="crud-item">
                 <div class="crud-item-icon"><i class="fa fa-hand-holding-heart"></i></div>
                 <div><span class="crud-item-title">Contribuições</span><span class="crud-item-sub">Dízimos e ofertas</span></div>
             </a>
+            {% endif %}
         </div>
     </div>
 

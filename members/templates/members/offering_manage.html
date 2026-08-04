@@ -4,6 +4,60 @@
 
 {% block content %}
 
+<!-- Lançar contribuição -->
+<div class="offering-form-card" style="margin-bottom:2rem;">
+    <div class="offering-form-header">
+        <i class="fa fa-hand-holding-heart" style="color:var(--gold);font-size:1.3rem;"></i>
+        <div>
+            <h3>Lançar Contribuição</h3>
+            <p>Registre um dízimo ou oferta em nome de um membro cadastrado ou de uma pessoa avulsa.</p>
+        </div>
+        <a href="{% url 'offering_report' %}" target="_blank" class="btn btn-outline" style="margin-left:auto;white-space:nowrap;">
+            <i class="fa fa-print"></i> Relatórios
+        </a>
+    </div>
+
+    {% if form.non_field_errors %}
+    <div class="alert alert-error" style="margin-bottom:1rem;display:flex;align-items:flex-start;gap:.75rem">
+        <i class="fa fa-exclamation-triangle" style="margin-top:.2rem;flex-shrink:0;font-size:1.1rem"></i>
+        <div>{% for error in form.non_field_errors %}<p style="margin:0">{{ error }}</p>{% endfor %}</div>
+    </div>
+    {% endif %}
+
+    <form method="post" class="members-form">
+        {% csrf_token %}
+        <div class="form-grid">
+            <div class="form-group">
+                <label>{{ form.profile.label }}</label>
+                {{ form.profile }}
+            </div>
+            <div class="form-group">
+                <label>{{ form.donor_name.label }}</label>
+                {{ form.donor_name }}
+            </div>
+            <div class="form-group">
+                <label>{{ form.type.label }}</label>
+                {{ form.type }}
+            </div>
+            <div class="form-group">
+                <label>{{ form.amount.label }}</label>
+                {{ form.amount }}
+            </div>
+            <div class="form-group">
+                <label>{{ form.date.label }}</label>
+                {{ form.date }}
+            </div>
+            <div class="form-group" style="grid-column:1/-1">
+                <label>{{ form.notes.label }}</label>
+                {{ form.notes }}
+            </div>
+        </div>
+        <button type="submit" class="btn btn-primary">
+            <i class="fa fa-check"></i> Registrar Contribuição
+        </button>
+    </form>
+</div>
+
 <!-- Stats -->
 <div class="stats-grid" style="margin-bottom:2rem">
     <div class="stat-card">
@@ -48,11 +102,11 @@
 <div class="section-label-sm" style="margin-top:2.5rem;margin-bottom:1rem;">Últimas Contribuições</div>
 <div class="manage-table-wrap">
     <table class="manage-table">
-        <thead><tr><th>Membro</th><th>Data</th><th>Tipo</th><th>Valor</th><th>Obs.</th></tr></thead>
+        <thead><tr><th>Dizimista</th><th>Data</th><th>Tipo</th><th>Valor</th><th>Obs.</th></tr></thead>
         <tbody>
         {% for o in recent %}
         <tr>
-            <td><strong class="td-title">{{ o.profile.full_name }}</strong></td>
+            <td><strong class="td-title">{{ o.display_name }}</strong></td>
             <td>{{ o.date|date:"d/m/Y" }}</td>
             <td><span class="offering-type-badge offering-type-{{ o.type }}">{{ o.get_type_display }}</span></td>
             <td><strong>R$ {{ o.amount|floatformat:2 }}</strong></td>
@@ -70,6 +124,11 @@
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script>
+document.addEventListener('DOMContentLoaded', function() {
+    var d = document.querySelector('.members-form input[name=date]');
+    if (d && !d.value) d.value = new Date().toISOString().split('T')[0];
+});
+
 var data = {{ monthly_json|safe }};
 var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
 var gridColor  = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';

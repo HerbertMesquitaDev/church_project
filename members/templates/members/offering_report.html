@@ -1,0 +1,257 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <title>Relatório de Dízimos e Ofertas — {{ start_date|date:"d/m/Y" }} a {{ end_date|date:"d/m/Y" }}</title>
+    <meta name="robots" content="noindex, nofollow">
+    <style>
+        :root {
+            --gold: {{ site_settings.color_primary|default:'#C9A84C' }};
+            --navy: {{ site_settings.color_secondary|default:'#1A2340' }};
+        }
+        * { box-sizing: border-box; }
+        body {
+            font-family: 'Jost', Arial, sans-serif;
+            color: #222;
+            background: #fff;
+            margin: 0;
+            padding: 2rem;
+        }
+        .report-header {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            border-bottom: 3px solid var(--gold);
+            padding-bottom: 1rem;
+            margin-bottom: 1rem;
+        }
+        .report-header img { height: 56px; }
+        .report-header h1 {
+            font-size: 1.4rem;
+            margin: 0;
+            color: var(--navy);
+        }
+        .report-header p {
+            margin: .2rem 0 0;
+            font-size: .9rem;
+            color: #666;
+        }
+        .closed-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: .4rem;
+            background: #f7f5ef;
+            border: 1px solid var(--gold);
+            color: var(--navy);
+            border-radius: 6px;
+            padding: .5rem .8rem;
+            font-size: .85rem;
+            margin-bottom: 1.5rem;
+        }
+        .toolbar {
+            display: flex;
+            align-items: flex-end;
+            flex-wrap: wrap;
+            gap: .75rem;
+            margin-bottom: 1.5rem;
+        }
+        .toolbar label {
+            display: block;
+            font-size: .75rem;
+            color: #777;
+            margin-bottom: .25rem;
+        }
+        .toolbar select, .toolbar input[type=date] {
+            padding: .5rem .6rem;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            font-size: .9rem;
+        }
+        .toolbar button {
+            padding: .55rem 1rem;
+            border-radius: 6px;
+            border: 1px solid #ccc;
+            background: #f5f5f5;
+            font-size: .9rem;
+            cursor: pointer;
+        }
+        .toolbar .btn-print {
+            background: var(--gold);
+            border-color: var(--gold);
+            color: #fff;
+            font-weight: 600;
+        }
+        .toolbar .btn-close {
+            background: #b23b3b;
+            border-color: #b23b3b;
+            color: #fff;
+            font-weight: 600;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 1.5rem;
+            font-size: .9rem;
+        }
+        th, td {
+            text-align: left;
+            padding: .5rem .6rem;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background: #f7f5ef;
+            color: var(--navy);
+            font-weight: 600;
+        }
+        td.num, th.num { text-align: right; }
+        .summary {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+        .summary-card {
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: .75rem 1rem;
+            min-width: 150px;
+        }
+        .summary-card .label { font-size: .75rem; color: #777; text-transform: uppercase; }
+        .summary-card .value { font-size: 1.1rem; font-weight: 700; color: var(--navy); }
+        .total-row td {
+            font-weight: 700;
+            border-top: 2px solid var(--navy);
+            border-bottom: none;
+        }
+        .signatures {
+            display: flex;
+            justify-content: space-between;
+            margin-top: 4rem;
+        }
+        .signature {
+            width: 45%;
+            text-align: center;
+            padding-top: .5rem;
+            border-top: 1px solid #333;
+            font-size: .85rem;
+            color: #555;
+        }
+        .empty { color: #888; padding: 1rem 0; }
+        @media print {
+            body { padding: 0; }
+            .no-print { display: none !important; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="toolbar no-print">
+    <form method="get" style="display:flex;align-items:flex-end;gap:.75rem;">
+        <div>
+            <label for="period-input">Período</label>
+            <select id="period-input" name="period">
+                <option value="day" {% if period_type == 'day' %}selected{% endif %}>Diário</option>
+                <option value="week" {% if period_type == 'week' %}selected{% endif %}>Semanal</option>
+                <option value="biweekly" {% if period_type == 'biweekly' %}selected{% endif %}>Quinzenal</option>
+                <option value="month" {% if period_type == 'month' %}selected{% endif %}>Mensal</option>
+                <option value="quarter" {% if period_type == 'quarter' %}selected{% endif %}>Trimestral</option>
+                <option value="year" {% if period_type == 'year' %}selected{% endif %}>Anual</option>
+            </select>
+        </div>
+        <div>
+            <label for="date-input">Data de referência</label>
+            <input id="date-input" type="date" name="date" value="{{ ref_date|date:'Y-m-d' }}">
+        </div>
+        <button type="submit">Buscar</button>
+    </form>
+    <button type="button" class="btn-print" onclick="window.print()"><span>&#128438;</span> Imprimir</button>
+
+    {% if not closure and is_admin_user %}
+    <form method="post" action="{% url 'offering_close_period' %}"
+          onsubmit="return confirm('Após fechar, os lançamentos deste período não poderão mais ser editados ou excluídos. Confirma?');">
+        {% csrf_token %}
+        <input type="hidden" name="period_type" value="{{ period_type }}">
+        <input type="hidden" name="start_date" value="{{ start_date|date:'Y-m-d' }}">
+        <input type="hidden" name="end_date" value="{{ end_date|date:'Y-m-d' }}">
+        <button type="submit" class="btn-close"><span>&#128274;</span> Fechar Período</button>
+    </form>
+    {% endif %}
+</div>
+
+<div class="report-header">
+    {% if site_settings.logo %}<img src="{{ site_settings.logo.url }}" alt="Logo">{% endif %}
+    <div>
+        <h1>{{ site_settings.church_name }}</h1>
+        <p>Relatório de Dízimos e Ofertas — {{ start_date|date:"d/m/Y" }} a {{ end_date|date:"d/m/Y" }}</p>
+        <p>Emitido em {% now "d/m/Y H:i" %}</p>
+    </div>
+</div>
+
+{% if closure %}
+<div class="closed-badge">
+    <span>&#128274;</span>
+    Período fechado em {{ closure.closed_at|date:"d/m/Y H:i" }}
+    por {{ closure.closed_by.get_full_name|default:closure.closed_by.username|default:"—" }}
+</div>
+{% endif %}
+
+<div class="summary">
+    <div class="summary-card">
+        <div class="label">Total do período</div>
+        <div class="value">R$ {{ total|floatformat:2 }}</div>
+    </div>
+    {% for bt in by_type %}
+    <div class="summary-card">
+        <div class="label">
+            {% if bt.type == 'tithe' %}Dízimo
+            {% elif bt.type == 'offering' %}Oferta
+            {% elif bt.type == 'mission' %}Missões
+            {% elif bt.type == 'building' %}Fundo de Obras
+            {% else %}Outro{% endif %}
+            ({{ bt.count }})
+        </div>
+        <div class="value">R$ {{ bt.total|floatformat:2 }}</div>
+    </div>
+    {% endfor %}
+</div>
+
+{% if offerings %}
+<table>
+    <thead>
+        <tr>
+            <th>Data</th>
+            <th>Dizimista</th>
+            <th>Tipo</th>
+            <th class="num">Valor</th>
+            <th>Observações</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for o in offerings %}
+        <tr>
+            <td>{{ o.date|date:"d/m/Y" }}</td>
+            <td>{{ o.display_name }}</td>
+            <td>{{ o.get_type_display }}</td>
+            <td class="num">R$ {{ o.amount|floatformat:2 }}</td>
+            <td>{{ o.notes|default:"—" }}</td>
+        </tr>
+        {% endfor %}
+        <tr class="total-row">
+            <td colspan="3">TOTAL</td>
+            <td class="num">R$ {{ total|floatformat:2 }}</td>
+            <td></td>
+        </tr>
+    </tbody>
+</table>
+{% else %}
+<p class="empty">Nenhuma contribuição registrada neste período.</p>
+{% endif %}
+
+<div class="signatures">
+    <div class="signature">Responsável pelo lançamento</div>
+    <div class="signature">Tesouraria</div>
+</div>
+
+</body>
+</html>

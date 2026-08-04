@@ -20,7 +20,7 @@ from .emails import (
 from .role_utils import sync_user_flags
 from .forms import (RegisterForm, ProfileForm, MemberMinistryFormSet,
                     EventForm, ContentForm, NoticeForm, TestimonyForm, PrayerRequestForm,
-                    OfferingForm, MinistryForm)
+                    OfferingForm, AdminOfferingForm, MinistryForm)
 from events.models import Event, Category as EventCategory
 
 PER_PAGE = 12
@@ -223,20 +223,24 @@ def member_dashboard(request):
         import json as _json
         from datetime import date as _date
         _now = timezone.now()
+
+        # Dados financeiros (dízimos/ofertas) — restrito a administradores
         _monthly = []
-        for i in range(5, -1, -1):
-            # Calcula mês sem dateutil
-            _total_months = _now.month - 1 - i
-            _year  = _now.year + _total_months // 12
-            _month = _total_months % 12 + 1
-            ref = _date(_year, _month, 1)
-            amt = Offering.objects.filter(
-                date__year=ref.year, date__month=ref.month
+        total_month_offering = 0
+        if request.user.is_superuser:
+            for i in range(5, -1, -1):
+                # Calcula mês sem dateutil
+                _total_months = _now.month - 1 - i
+                _year  = _now.year + _total_months // 12
+                _month = _total_months % 12 + 1
+                ref = _date(_year, _month, 1)
+                amt = Offering.objects.filter(
+                    date__year=ref.year, date__month=ref.month
+                ).aggregate(t=Sum('amount'))['t'] or 0
+                _monthly.append({'label': ref.strftime('%b/%y'), 'value': float(amt)})
+            total_month_offering = Offering.objects.filter(
+                date__year=_now.year, date__month=_now.month
             ).aggregate(t=Sum('amount'))['t'] or 0
-            _monthly.append({'label': ref.strftime('%b/%y'), 'value': float(amt)})
-        total_month_offering = Offering.objects.filter(
-            date__year=_now.year, date__month=_now.month
-        ).aggregate(t=Sum('amount'))['t'] or 0
 
         from core.models import MediaItem, Visitor
         from members.models import Culto, Presenca
@@ -310,7 +314,7 @@ def member_dashboard(request):
             'recent_media':        MediaItem.objects.select_related('category').order_by('-created_at')[:6],
             'total_visitors':      Visitor.objects.count(),
             'pending_visitors':    Visitor.objects.filter(contacted=False).count(),
-            'offering_monthly_json':  _json.dumps(_monthly),
+            'offering_monthly_json':  _json.dumps(_monthly) if request.user.is_superuser else None,
             'members_monthly_json':   _json.dumps(_members_monthly),
             'freq_monthly_json':      _json.dumps(_freq_monthly),
             'visitors_monthly_json':  _json.dumps(_visitors_monthly),
@@ -800,10 +804,12 @@ def prayer_respond(request, pk):
 @members_only
 def offering_list(request):
     profile = get_or_create_profile(request.user)
-    form    = OfferingForm(request.POST or None)
+    form    = OfferingForm(request.POST or None, igreja=request.igreja)
+    form.instance.profile = profile
     if request.method == 'POST' and form.is_valid():
         o = form.save(commit=False)
         o.profile = profile
+        o.igreja = request.igreja
         o.save()
         messages.success(request, 'Contribuição registrada com sucesso!')
         return redirect('offering_list')
@@ -824,11 +830,19 @@ def offering_list(request):
         'site_settings': SiteSettings.get_settings(),
     })
 
-@staff_only
+@admin_only
 def offering_manage(request):
     from django.db.models import Sum, Count
     from django.utils.timezone import now
     import json
+
+    form = AdminOfferingForm(request.POST or None, igreja=request.igreja)
+    if request.method == 'POST' and form.is_valid():
+        o = form.save(commit=False)
+        o.igreja = request.igreja
+        o.save()
+        messages.success(request, 'Contribuição registrada com sucesso!')
+        return redirect('offering_manage')
 
     # Totais gerais
     total_all   = Offering.objects.aggregate(t=Sum('amount'))['t'] or 0
@@ -859,12 +873,117 @@ def offering_manage(request):
         monthly.append({'label': ref.strftime('%b/%y'), 'value': float(amt)})
 
     return render(request, 'members/offering_manage.html', {
+        'form':        form,
         'total_all':   total_all,
         'total_month': total_month,
         'by_type':     by_type,
         'recent':      recent,
         'monthly_json': json.dumps(monthly),
     })
+
+
+def compute_period_range(period_type, ref_date):
+    import calendar
+    from datetime import date as _date, timedelta
+
+    if period_type == 'week':
+        start = ref_date - timedelta(days=ref_date.weekday())
+        end = start + timedelta(days=6)
+        return start, end
+    if period_type == 'biweekly':
+        last_day = calendar.monthrange(ref_date.year, ref_date.month)[1]
+        if ref_date.day <= 15:
+            return _date(ref_date.year, ref_date.month, 1), _date(ref_date.year, ref_date.month, 15)
+        return _date(ref_date.year, ref_date.month, 16), _date(ref_date.year, ref_date.month, last_day)
+    if period_type == 'month':
+        last_day = calendar.monthrange(ref_date.year, ref_date.month)[1]
+        return _date(ref_date.year, ref_date.month, 1), _date(ref_date.year, ref_date.month, last_day)
+    if period_type == 'quarter':
+        start_month = (ref_date.month - 1) // 3 * 3 + 1
+        end_month = start_month + 2
+        last_day = calendar.monthrange(ref_date.year, end_month)[1]
+        return _date(ref_date.year, start_month, 1), _date(ref_date.year, end_month, last_day)
+    if period_type == 'year':
+        return _date(ref_date.year, 1, 1), _date(ref_date.year, 12, 31)
+    # 'day' (default/fallback)
+    return ref_date, ref_date
+
+
+@admin_only
+def offering_report(request):
+    from django.db.models import Sum, Count
+    from django.utils.timezone import now
+    from datetime import date as _date
+    from core.models import OfferingPeriodClosure
+
+    period_type = request.GET.get('period', 'day')
+    if period_type not in dict(OfferingPeriodClosure.PERIOD_CHOICES):
+        period_type = 'day'
+    date_str = request.GET.get('date', '')
+    try:
+        ref_date = _date.fromisoformat(date_str) if date_str else now().date()
+    except ValueError:
+        ref_date = now().date()
+
+    start_date, end_date = compute_period_range(period_type, ref_date)
+
+    offerings = Offering.objects.filter(
+        igreja=request.igreja, date__gte=start_date, date__lte=end_date
+    ).select_related('profile__user').order_by('date', 'type', 'donor_name')
+    total = offerings.aggregate(t=Sum('amount'))['t'] or 0
+    by_type = offerings.values('type').annotate(
+        total=Sum('amount'), count=Count('id')
+    ).order_by('-total')
+    closure = OfferingPeriodClosure.closure_for_range(request.igreja, start_date, end_date)
+
+    return render(request, 'members/offering_report.html', {
+        'period_type':   period_type,
+        'ref_date':      ref_date,
+        'start_date':    start_date,
+        'end_date':      end_date,
+        'offerings':     offerings,
+        'total':         total,
+        'by_type':       by_type,
+        'closure':       closure,
+        'is_admin_user': is_admin(request.user),
+        'site_settings': SiteSettings.get_settings(request.igreja),
+    })
+
+
+@admin_only
+def offering_close_period(request):
+    from django.db.models import Sum
+    from django.urls import reverse
+    from datetime import date as _date
+    from core.models import OfferingPeriodClosure
+
+    if request.method != 'POST':
+        return redirect('offering_report')
+
+    period_type = request.POST.get('period_type', 'day')
+    if period_type not in dict(OfferingPeriodClosure.PERIOD_CHOICES):
+        period_type = 'day'
+    try:
+        start_date = _date.fromisoformat(request.POST.get('start_date', ''))
+        end_date = _date.fromisoformat(request.POST.get('end_date', ''))
+    except ValueError:
+        messages.error(request, 'Período inválido.')
+        return redirect('offering_report')
+
+    if OfferingPeriodClosure.closure_for_range(request.igreja, start_date, end_date):
+        messages.warning(request, 'Este período já estava fechado.')
+    else:
+        total = Offering.objects.filter(
+            igreja=request.igreja, date__gte=start_date, date__lte=end_date
+        ).aggregate(t=Sum('amount'))['t'] or 0
+        OfferingPeriodClosure.objects.create(
+            igreja=request.igreja, period_type=period_type,
+            start_date=start_date, end_date=end_date,
+            total=total, closed_by=request.user,
+        )
+        messages.success(request, 'Período fechado com sucesso!')
+
+    return redirect(f"{reverse('offering_report')}?period={period_type}&date={start_date.isoformat()}")
 
 
 # ── Visitor management (staff) ────────────────────────────

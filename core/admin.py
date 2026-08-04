@@ -6,6 +6,7 @@ from tinymce.widgets import TinyMCE
 
 from core.admin_site import TenantAdminMixin, SuperAdminOnlyMixin
 from .models import (SiteSettings, Ministry, HeroSlide, Devotional, Offering,
+                     OfferingPeriodClosure,
                      Visitor, MediaCategory, MediaItem, PhotoAlbum, Photo, Page,
                      SocialPost, SocialConfig, SiteVisit)
 
@@ -124,22 +125,64 @@ class DevotionalAdmin(TenantAdminMixin, admin.ModelAdmin):
 
 @admin.register(Offering)
 class OfferingAdmin(TenantAdminMixin, admin.ModelAdmin):
-    list_display  = ('profile', 'type', 'amount_fmt', 'date', 'created_at')
+    list_display  = ('display_name', 'type', 'amount_fmt', 'date', 'created_at')
     list_filter   = ('type', 'date')
-    search_fields = ('profile__user__first_name', 'profile__user__last_name', 'notes')
+    search_fields = ('profile__user__first_name', 'profile__user__last_name', 'donor_name', 'notes')
     date_hierarchy = 'date'
     readonly_fields = ('created_at',)
     fieldsets = (
-        ('Contribuição', {'fields': ('profile', 'type', 'amount', 'date', 'notes')}),
+        ('Contribuição', {'fields': ('profile', 'donor_name', 'igreja', 'type', 'amount', 'date', 'notes')}),
     )
+
+    @admin.display(description='Dizimista')
+    def display_name(self, obj):
+        return obj.display_name
 
     def get_queryset(self, request):
         qs = super(TenantAdminMixin, self).get_queryset(request)
-        return self._scoped(request, qs, 'profile__igreja')
+        return self._scoped(request, qs, 'igreja')
 
     @admin.display(description='Valor')
     def amount_fmt(self, obj):
         return f'R$ {obj.amount:,.2f}'.replace(',', 'X').replace('.', ',').replace('X', '.')
+
+    def has_change_permission(self, request, obj=None):
+        if not super().has_change_permission(request, obj):
+            return False
+        if obj is not None and not request.user.is_superuser and OfferingPeriodClosure.is_date_closed(obj.igreja, obj.date):
+            return False
+        return True
+
+    def has_delete_permission(self, request, obj=None):
+        if not super().has_delete_permission(request, obj):
+            return False
+        if obj is not None and not request.user.is_superuser and OfferingPeriodClosure.is_date_closed(obj.igreja, obj.date):
+            return False
+        return True
+
+
+@admin.register(OfferingPeriodClosure)
+class OfferingPeriodClosureAdmin(TenantAdminMixin, admin.ModelAdmin):
+    list_display  = ('__str__', 'total_fmt', 'closed_by', 'closed_at')
+    list_filter   = ('period_type',)
+    date_hierarchy = 'start_date'
+
+    def get_queryset(self, request):
+        qs = super(TenantAdminMixin, self).get_queryset(request)
+        return self._scoped(request, qs, 'igreja')
+
+    @admin.display(description='Total')
+    def total_fmt(self, obj):
+        return f'R$ {obj.total:,.2f}'.replace(',', 'X').replace('.', ',').replace('X', '.')
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return request.user.is_superuser
 
 
 @admin.register(Visitor)
