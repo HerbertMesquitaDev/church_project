@@ -2586,7 +2586,9 @@
 /* ── Utilitários gerais ── */
 .text-muted   { color: var(--text-muted, #6B6B6B); }
 .text-success { color: #27ae60; }
-.hide-mobile  { display: block; }
+/* .hide-mobile só é usada em <th>/<td> de tabelas — não sobrescrever o
+   display nativo (table-cell) aqui. Ela só deve agir em telas pequenas,
+   via a regra dentro de @media (max-width: 640px) mais abaixo. */
 
 /* ── Botões extras ── */
 .btn-danger {
