@@ -70,7 +70,7 @@ class SiteSettingsAdmin(TenantAdminMixin, admin.ModelAdmin):
     form = SiteSettingsForm
     fieldsets = (
         ('Identidade',        {'fields': ('church_name', 'tagline', 'logo')}),
-        ('Hero (Capa)',        {'fields': ('hero_title', 'hero_subtitle', 'hero_image')}),
+        ('Hero (Capa)',       {'fields': ('hero_title', 'hero_subtitle', 'hero_image')}),
         ('Sobre',             {'fields': ('about_text',)}),
         ('Identidade Visual', {'fields': ('color_primary', 'color_secondary', 'color_accent')}),
         ('Dízimos & Ofertas', {'fields': ('offering_text', 'pix_key', 'pix_name', 'bank_name', 'bank_agency', 'bank_account', 'bank_holder')}),
